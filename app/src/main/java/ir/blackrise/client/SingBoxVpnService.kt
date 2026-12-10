@@ -100,6 +100,12 @@ class SingBoxVpnService : VpnService(), PlatformInterface {
                 box = b
                 state.value = CoreState.CONNECTED
                 CoreLog.add("svc", "connected")
+                Thread {
+                    runCatching {
+                        if (xrayJson != null) CoreLog.add("test", "xray SOCKS path -> internet: " + ConnTest.viaSocks(xrayPort))
+                        else { Thread.sleep(1500); CoreLog.add("test", "through tunnel -> internet: " + ConnTest.viaTunnel()) }
+                    }
+                }.start()
             } catch (e: Throwable) {
                 Log.e(TAG, "start failed", e)
                 CoreLog.add("svc", "start failed: ${e.message ?: e}")
@@ -197,6 +203,7 @@ class SingBoxVpnService : VpnService(), PlatformInterface {
         if (VpnService.prepare(this) != null) throw Exception("android: missing VPN permission")
 
         val b = Builder().setSession("BlackRise").setMtu(options.getMTU())
+        if (Build.VERSION.SDK_INT >= 29) b.setMetered(false)
 
         val v4 = options.getInet4Address()
         while (v4.hasNext()) {
