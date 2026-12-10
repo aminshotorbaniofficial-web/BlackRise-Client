@@ -86,11 +86,12 @@ object VpnController {
                 if (!XrayRunner.isAvailable(ctx)) throw Exception("Xray core is not included in this build")
                 val port = XrayRunner.freePort()
                 val host = XrayConfig.hostOf(text)
-                val ip = resolveV4(host)
-                CoreLog.add("ctl", "xray mode: $host -> ${ip ?: "(unresolved, using name)"}")
+                val ip = ServerResolver.resolve(host)
+                    ?: throw Exception("Could not resolve server address $host (DNS blocked?). Check internet or use the server IP.")
                 Triple(SingBoxConfig.viaSocks(port), XrayConfig.fromLink(text, port, ip), port)
             } else {
-                Triple(SingBoxConfig.fromLink(text), null, 0)
+                val ip = SingBoxConfig.hostOfLink(text)?.let { ServerResolver.resolve(it) }
+                Triple(SingBoxConfig.fromLink(text, ip), null, 0)
             }
         }
         withContext(Dispatchers.Main) {
@@ -119,13 +120,5 @@ object VpnController {
                 throw Exception(SingBoxVpnService.lastError ?: "connection timed out")
             }
         }
-    }
-
-    /** First IPv4 for [host] (or the literal itself); null if it can't be resolved. */
-    private fun resolveV4(host: String): String? {
-        if (host.all { it.isDigit() || it == '.' } || host.contains(':')) return host
-        return runCatching {
-            java.net.InetAddress.getAllByName(host).firstOrNull { it is java.net.Inet4Address }?.hostAddress
-        }.getOrNull()
     }
 }
