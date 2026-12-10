@@ -40,23 +40,29 @@ object SingBoxConfig {
     )
 
     /** Throws IllegalArgumentException with a readable message on bad input. */
-    fun fromLink(raw: String): String {
+    fun fromLink(raw: String, serverIp: String? = null): String {
         val link = raw.trim().lines().firstOrNull { it.isNotBlank() }?.trim()
             ?: throw IllegalArgumentException("empty")
         val lower = link.lowercase()
         val outbound = when {
-            lower.startsWith("vless://") -> vless(Uri.parse(link))
-            lower.startsWith("hy2://") || lower.startsWith("hysteria2://") -> hy2(Uri.parse(link))
+            lower.startsWith("vless://") -> vless(Uri.parse(link), serverIp)
+            lower.startsWith("hy2://") || lower.startsWith("hysteria2://") -> hy2(Uri.parse(link), serverIp)
             link.startsWith("{") -> JSONObject(link).put("tag", "proxy")
             else -> throw IllegalArgumentException("unsupported link")
         }
         return wrap(outbound)
     }
 
+    /** Server host of a vless/hy2 link (null for raw JSON outbounds). */
+    fun hostOfLink(text: String): String? = runCatching {
+        val l = text.trim().lines().first { it.isNotBlank() }.trim()
+        if (l.startsWith("{")) null else hostOf(Uri.parse(l))
+    }.getOrNull()
+
     private fun hostOf(u: Uri): String =
         (u.host ?: throw IllegalArgumentException("missing host")).trim('[', ']')
 
-    private fun vless(u: Uri): JSONObject {
+    private fun vless(u: Uri, ip: String?): JSONObject {
         fun q(k: String): String? = u.getQueryParameter(k)?.takeIf { it.isNotBlank() }
 
         val uuid = u.userInfo?.takeIf { it.isNotBlank() }
@@ -64,7 +70,7 @@ object SingBoxConfig {
         val o = JSONObject()
             .put("type", "vless")
             .put("tag", "proxy")
-            .put("server", hostOf(u))
+            .put("server", ip ?: hostOf(u))
             .put("server_port", if (u.port > 0) u.port else 443)
             .put("uuid", uuid)
             .put("packet_encoding", "xudp")
@@ -92,7 +98,7 @@ object SingBoxConfig {
             "tcp" -> {}
             "ws" -> {
                 val t = JSONObject().put("type", "ws").put("path", q("path") ?: "/")
-                q("host")?.let { t.put("headers", JSONObject().put("Host", it)) }
+                (q("host") ?: if (ip != null) hostOf(u) else null)?.let { t.put("headers", JSONObject().put("Host", it)) }
                 o.put("transport", t)
             }
             "grpc" -> o.put(
@@ -101,7 +107,7 @@ object SingBoxConfig {
             )
             "httpupgrade" -> {
                 val t = JSONObject().put("type", "httpupgrade").put("path", q("path") ?: "/")
-                q("host")?.let { t.put("host", it) }
+                (q("host") ?: if (ip != null) hostOf(u) else null)?.let { t.put("host", it) }
                 o.put("transport", t)
             }
             else -> throw IllegalArgumentException("unsupported transport: $type")
@@ -109,7 +115,7 @@ object SingBoxConfig {
         return o
     }
 
-    private fun hy2(u: Uri): JSONObject {
+    private fun hy2(u: Uri, ip: String?): JSONObject {
         fun q(k: String): String? = u.getQueryParameter(k)?.takeIf { it.isNotBlank() }
 
         val password = u.userInfo?.takeIf { it.isNotBlank() }
@@ -117,7 +123,7 @@ object SingBoxConfig {
         val o = JSONObject()
             .put("type", "hysteria2")
             .put("tag", "proxy")
-            .put("server", hostOf(u))
+            .put("server", ip ?: hostOf(u))
             .put("server_port", if (u.port > 0) u.port else 443)
             .put("password", password)
         if (q("obfs") == "salamander") {
@@ -127,7 +133,7 @@ object SingBoxConfig {
             )
         }
         val tls = JSONObject().put("enabled", true).put("alpn", JSONArray(listOf("h3")))
-        q("sni")?.let { tls.put("server_name", it) }
+        (q("sni") ?: if (ip != null) hostOf(u) else null)?.let { tls.put("server_name", it) }
         if (q("insecure") == "1") tls.put("insecure", true)
         o.put("tls", tls)
         return o
