@@ -88,9 +88,12 @@ object VpnController {
                 val host = XrayConfig.hostOf(text)
                 val ip = ServerResolver.resolve(host)
                     ?: throw Exception("Could not resolve server address $host (DNS blocked?). Check internet or use the server IP.")
+                CoreLog.add("test", "server $ip:${XrayConfig.portOf(text)} direct TCP: " + ConnTest.tcp(ip, XrayConfig.portOf(text)))
                 Triple(SingBoxConfig.viaSocks(port), XrayConfig.fromLink(text, port, ip), port)
             } else {
                 val ip = SingBoxConfig.hostOfLink(text)?.let { ServerResolver.resolve(it) }
+                if (ip != null && XrayConfig.isSupported(text))
+                    CoreLog.add("test", "server $ip:${XrayConfig.portOf(text)} direct TCP: " + ConnTest.tcp(ip, XrayConfig.portOf(text)))
                 Triple(SingBoxConfig.fromLink(text, ip), null, 0)
             }
         }
