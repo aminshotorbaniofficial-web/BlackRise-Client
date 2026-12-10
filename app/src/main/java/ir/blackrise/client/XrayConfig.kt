@@ -36,6 +36,8 @@ object XrayConfig {
         l.name?.takeIf { it.isNotBlank() } ?: l.host
     }.getOrNull()
 
+    fun portOf(text: String): Int = parse(text).port
+
     /** Original server host (domain or IP) from the link, for pre-resolution. */
     fun hostOf(text: String): String = parse(text).host
 
