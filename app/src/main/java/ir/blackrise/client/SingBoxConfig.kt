@@ -36,7 +36,12 @@ object SingBoxConfig {
      */
     fun viaSocks(port: Int): String = wrap(
         JSONObject().put("type", "socks").put("tag", "proxy")
-            .put("server", "127.0.0.1").put("server_port", port).put("version", "5")
+            .put("server", "127.0.0.1").put("server_port", port).put("version", "5"),
+        // gVisor = fully userspace TCP/UDP. The "system"/"mixed" stacks terminate TCP in a kernel
+        // socket owned by this app; in Xray mode the app is excluded from the VPN, so the SYN-ACK
+        // of that socket leaves via the physical network instead of the tun and no TCP flow ever
+        // completes (only DNS/UDP worked in the logs).
+        stack = "gvisor"
     )
 
     /** Throws IllegalArgumentException with a readable message on bad input. */
@@ -139,7 +144,7 @@ object SingBoxConfig {
         return o
     }
 
-    private fun wrap(outbound: JSONObject): String {
+    private fun wrap(outbound: JSONObject, stack: String = "mixed"): String {
         // DNS: queries are answered by a DoH server reached THROUGH the proxy. The previous
         // version sent them out "direct" (outside the tunnel), which is blocked / poisoned on
         // many networks and makes every domain fail to resolve although the tunnel is up.
@@ -166,7 +171,7 @@ object SingBoxConfig {
                   "mtu": 1400,
                   "auto_route": true,
                   "strict_route": true,
-                  "stack": "mixed",
+                  "stack": "$stack",
                   "sniff": true
                 }
               ],
@@ -180,6 +185,7 @@ object SingBoxConfig {
                 "final": "proxy",
                 "rules": [
                   { "protocol": "dns", "outbound": "dns-out" },
+                  { "network": "udp", "port": 443, "outbound": "block" },
                   { "ip_is_private": true, "outbound": "direct" }
                 ]
               }
