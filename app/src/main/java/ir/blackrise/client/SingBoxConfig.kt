@@ -144,7 +144,7 @@ object SingBoxConfig {
         return o
     }
 
-    private fun wrap(outbound: JSONObject, stack: String = "mixed"): String {
+    private fun wrap(outbound: JSONObject, stack: String = "gvisor"): String {
         // DNS: queries are answered by a DoH server reached THROUGH the proxy. The previous
         // version sent them out "direct" (outside the tunnel), which is blocked / poisoned on
         // many networks and makes every domain fail to resolve although the tunnel is up.
