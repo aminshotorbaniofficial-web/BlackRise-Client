@@ -19,20 +19,35 @@ import javax.net.ssl.HttpsURLConnection
 object ServerResolver {
     private const val TAG = "dns"
 
-    fun resolve(host: String): String? {
+    /**
+     * Order: system resolver (what v2rayNG uses; fine for non-censored server names) -> public DoH
+     * -> public UDP -> last known good answer cached on disk. Every step is logged with its error.
+     */
+    fun resolve(ctx: android.content.Context, host: String): String? {
         if (host.contains(':') || host.all { it.isDigit() || it == '.' }) return host
+        val cache = java.io.File(ctx.filesDir, "dnscache.json")
+        fun remember(ip: String) = runCatching {
+            val j = if (cache.exists()) JSONObject(cache.readText()) else JSONObject()
+            cache.writeText(j.put(host, ip).toString())
+        }
+
+        runCatching {
+            val all = InetAddress.getAllByName(host).toList()
+            CoreLog.add(TAG, "system answers for $host: ${all.joinToString { it.hostAddress ?: "?" }}")
+            all.filterIsInstance<Inet4Address>().firstOrNull { ok(it) }?.hostAddress
+                ?: all.firstOrNull { !it.isLoopbackAddress && !it.isAnyLocalAddress }?.hostAddress // IPv6-only host
+        }.onFailure { CoreLog.add(TAG, "system resolver failed: ${it.message}") }
+            .getOrNull()?.let { remember(it); CoreLog.add(TAG, "$host -> $it (system)"); return it }
 
         listOf("https://1.1.1.1/dns-query", "https://8.8.8.8/resolve").forEach { base ->
-            doh(base, host)?.let { CoreLog.add(TAG, "$host -> $it (DoH $base)"); return it }
+            doh(base, host)?.let { remember(it); CoreLog.add(TAG, "$host -> $it (DoH $base)"); return it }
         }
         listOf("1.1.1.1", "8.8.8.8", "9.9.9.9", "223.5.5.5").forEach { s ->
-            udp(s, host)?.let { CoreLog.add(TAG, "$host -> $it (UDP $s)"); return it }
+            udp(s, host)?.let { remember(it); CoreLog.add(TAG, "$host -> $it (UDP $s)"); return it }
         }
-        val sys = runCatching {
-            InetAddress.getAllByName(host).filterIsInstance<Inet4Address>().firstOrNull { ok(it) }?.hostAddress
-        }.getOrNull()
-        CoreLog.add(TAG, "$host -> ${sys ?: "FAILED"} (system)")
-        return sys
+        val cached = runCatching { JSONObject(cache.readText()).optString(host).ifBlank { null } }.getOrNull()
+        CoreLog.add(TAG, "$host -> ${cached ?: "FAILED"} (${if (cached != null) "cached from an earlier success" else "all resolvers failed"})")
+        return cached
     }
 
     private fun ok(a: InetAddress) =
